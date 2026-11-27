@@ -7,7 +7,7 @@ About 13 minutes. The app is Storeloom's **Spotter usage limits demo** page (`/s
 - Sign in, avatar menu → **Spotter usage limits demo**, presenter panel on the **Scenario** tab.
 - Plan **Growth (500)**. Click **1. A healthy plan** so the pool exists and the counter shows about 20 of 500.
 - Spotter 3 switch on (Settings tab). Chat history in the left sidebar.
-- Don't send questions with the starter chips if you want to show the upgrade links: a conversation started programmatically doesn't fire the Upgrade event yet (see *Known edges*). Type the question, or start a new chat.
+- The starter chips above the embed only fill Spotter's question box: press Enter (or send) to ask. That is on purpose: a question the host app sends itself isn't counted against the limit, so the counter wouldn't move.
 - Leaving the page puts the top-bar plan badge back as it was, so the rest of the app is unaffected. Your demo pool stays as you left it for a day: leave and come back mid-presentation and the counter is where you stopped.
 
 ## The story in one line
@@ -89,9 +89,9 @@ About 13 minutes. The app is Storeloom's **Spotter usage limits demo** page (`/s
 
 ## Known edges (don't hit these live)
 
-- **Upgrade links after a programmatic question.** A conversation started with a starter chip while you still have questions left doesn't fire the Upgrade event. Start a new chat or reopen one from history first.
+- **Upgrade links after a host-sent question.** A conversation the host app starts itself (`executeSearch: true` or `searchQuery`) doesn't fire the Upgrade event. The chips no longer do that, so this only matters if you change them back.
 - **Classic experience.** With the Spotter 3 switch off there is no counter or banner. Keep it on.
-- **At the limit,** the starter chips are disabled, because the embed doesn't block questions sent that way. That is deliberate.
+- **Questions sent by the host app aren't metered.** `HostEvent.SpotterSearch` with `executeSearch: true` is neither counted nor blocked at the limit, which is why the chips only fill the box (`executeSearch: false`) and are disabled at the limit. Worth raising with the Spotter team.
 - **Typing at the limit** is not blocked: the box accepts text and only the send button is disabled. That is ThoughtSpot's behavior.
 - **Shared cluster.** The first pool sets the metering scope for the whole cluster (`USER` here). Don't change it during a demo.
 - **Who runs it:** each signed-in person gets their own throwaway test user (`spotter_monetization_TSE_tmp_<id>`), so parallel demos never collide and the counter you see is yours. Leave the page and come back within a day and the pool is as you left it. Idle users are deleted after 24h.

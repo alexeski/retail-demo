@@ -317,7 +317,8 @@ export function SpotterLimitsDemo() {
   }, [])
 
   const counter = COUNTER_MODES.find((c) => c.value === settings.counter)!
-  // A question sent to the embed programmatically (SpotterSearch) isn't stopped by the usage limit, so the starter chips are off at the limit.
+  // A question the host sends itself (SpotterSearch with executeSearch: true) is neither counted nor blocked by the usage limit.
+  // The chips only fill the box now, but stay off at the limit so they can't look like a way around it.
   const atLimit = !!status?.is_at_limit
 
   // --- render ---------------------------------------------------------------
@@ -346,8 +347,9 @@ export function SpotterLimitsDemo() {
             type="button"
             disabled={atLimit}
             title={atLimit ? 'You have used every question on this plan' : s.q}
-            // HostEvent.SpotterSearch sends the question into the open conversation.
-            onClick={() => void embedRef.current?.trigger(HostEvent.SpotterSearch, { query: s.q, executeSearch: true }).catch(() => {})}
+            // Puts the question in Spotter's box without sending it: a question sent by the host (executeSearch: true)
+            // isn't counted against the usage limit, so the presenter presses Enter and it is metered like a typed one.
+            onClick={() => void embedRef.current?.trigger(HostEvent.SpotterSearch, { query: s.q, executeSearch: false }).catch(() => {})}
           >
             <span className="mono-label">{s.topic}</span> {s.q}
           </button>
