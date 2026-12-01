@@ -4,7 +4,7 @@ import { SpotterEmbed, useEmbedRef } from '@thoughtspot/visual-embed-sdk/react'
 import { SHUTTLE_SUGGESTIONS } from '../components/Shuttle'
 import { useUpgrade } from '../components/UpgradeProvider'
 import { applyPlan, formatQuestions, PLANS, PLAN_ORDER, usageStore, useUsage, type PlanId } from '../demoConfig'
-import { RETAIL_MODEL_ID, setEmbedPersona, THOUGHTSPOT_HOST } from '../thoughtspot'
+import { acquireDemoPersona, embedRunsAsDemoUser, reauthDemoPersona, releaseDemoPersona, RETAIL_MODEL_ID, THOUGHTSPOT_HOST } from '../thoughtspot'
 import { useFillHeight } from '../useFillHeight'
 import {
   currentUserId,
@@ -144,6 +144,7 @@ export function SpotterLimitsDemo() {
   const [events, setEvents] = useState<UpgradeEvent[]>([])
   /** Bumped when an embed-level setting changes: those are read once, when the embed loads. */
   const [embedKey, setEmbedKey] = useState(0)
+  const [personaReady, setPersonaReady] = useState(false)
   const [limitDraft, setLimitDraft] = useState('')
   const [usedDraft, setUsedDraft] = useState('')
 
@@ -174,7 +175,10 @@ export function SpotterLimitsDemo() {
   useEffect(() => {
     let live = true
     // The embed and every usage call run as the dedicated demo user; leaving the page puts the signed-in user back.
-    setEmbedPersona('spotter-demo')
+    // The embed mounts only once that user's token is in hand (personaReady).
+    acquireDemoPersona()
+      .then(() => live && setPersonaReady(true))
+      .catch((err: Error) => live && setError(`Could not sign in the Spotter demo user: ${err.message}`))
     currentUserId()
       .then((id) => live && setUserId(id))
       .catch((err: Error) => live && setError(err.message))
@@ -189,7 +193,7 @@ export function SpotterLimitsDemo() {
       live = false
       document.removeEventListener('visibilitychange', onVisible)
       clearTimeout(settleTimer.current)
-      setEmbedPersona(undefined)
+      releaseDemoPersona()
     }
   }, [refreshStatus])
 
@@ -203,6 +207,31 @@ export function SpotterLimitsDemo() {
   answeredRef.current = answered
   /** Passed as the `onSpotterResponseComplete` prop, so it is registered when the embed is built (like the Upgrade listener). */
   const responseListener = useCallback(() => answeredRef.current(), [])
+
+  /**
+   * Safety net: once the embed is up, check it really runs as the demo's test user. If it holds another user's token
+   * (that user has no pool: no counter, no banners), re-authenticate and rebuild it, once per mount.
+   */
+  const healed = useRef(false)
+  const checkIdentity = useCallback(() => {
+    void embedRunsAsDemoUser().then((ok) => {
+      if (ok !== false || healed.current) return
+      healed.current = true
+      console.warn('Spotter demo: the embed was signed in as the wrong user; signing it in as the test user again.')
+      reauthDemoPersona()
+      setEmbedKey((k) => k + 1)
+    })
+  }, [])
+  const checkIdentityRef = useRef(checkIdentity)
+  checkIdentityRef.current = checkIdentity
+  /** Passed as the `onSpotterLoadComplete` prop (registered when the embed is built, like the other listeners). */
+  const loadListener = useCallback(() => checkIdentityRef.current(), [])
+  // Also a few seconds after each mount: SpotterLoadComplete only fires once a conversation exists.
+  useEffect(() => {
+    if (!usageKnown || !personaReady) return
+    const t = setTimeout(() => checkIdentityRef.current(), 4000)
+    return () => clearTimeout(t)
+  }, [usageKnown, personaReady, embedKey])
 
   /** Makes the embed re-read the pool (the host's job after changing it out of band). */
   const refreshEmbed = useCallback(() => {
@@ -358,7 +387,7 @@ export function SpotterLimitsDemo() {
 
       <div className="spg-body" ref={bodyRef} style={{ ["--spg-panel" as string]: `${panelShare * 100}%` }}>
         <div className="spg-frame" ref={frameRef} style={{ height: frameHeight }}>
-          {usageKnown && (
+          {usageKnown && personaReady && (
           <SpotterEmbed
             key={frameKey}
             ref={embedRef}
@@ -372,7 +401,7 @@ export function SpotterLimitsDemo() {
             // ?stringids on the URL shows each text's string ID (<text[id]>), for the stringIDs overrides in src/thoughtspot.ts.
             {...(SHOW_STRING_IDS ? { exposeTranslationIDs: true } : {})}
             hiddenActions={HIDDEN_SPOTTER_ACTIONS}
-            {...{ onSpotterUsageLimitUpgrade: upgradeListener, onSpotterResponseComplete: responseListener }}
+            {...{ onSpotterUsageLimitUpgrade: upgradeListener, onSpotterResponseComplete: responseListener, onSpotterLoadComplete: loadListener }}
             hideSampleQuestions
             spotterSidebarConfig={{ enablePastConversationsSidebar: settings.history, spotterSidebarTitle: 'Chat history', spotterSidebarDefaultExpanded: false }}
             spotterUsageLimitConfig={{

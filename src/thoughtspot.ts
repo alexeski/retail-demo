@@ -189,24 +189,73 @@ export const WITH_LIVEBOARD_HEADER = {
 }
 
 let embedPersona: 'spotter-demo' | undefined
+let demoHolds = 0
+let releaseTimer: ReturnType<typeof setTimeout> | undefined
 
-/**
- * Runs the embeds as another ThoughtSpot user (the Spotter usage limits demo's test
- * user) until set back to undefined. The SDK caches its token, so it is dropped here.
- */
-export function setEmbedPersona(persona: 'spotter-demo' | undefined) {
+/** Switches the user the embeds run as. The SDK caches its token and keeps the one it got at init, so both are redone. */
+function switchPersona(persona: 'spotter-demo' | undefined) {
   if (embedPersona === persona) return
   embedPersona = persona
   resetCachedAuthToken()
-  // The SDK keeps the token it got at init: initialise again so it asks for the new user's.
   if (started) runInit()
 }
 
-/** The signed-in user's trusted-auth token, from Storeloom's server (httpOnly session cookie). */
+/**
+ * Runs the embeds as the Spotter usage limits demo's test user until released. Resolves once that user's token has
+ * been fetched, so the page can mount the embed after it. Holds are counted, and a release only switches back on the
+ * next tick: a remount (React's development double effect, or a quick re-render) never flips the persona back and
+ * forth, which is what let a signed-in user's token win before.
+ */
+export async function acquireDemoPersona(): Promise<void> {
+  demoHolds++
+  clearTimeout(releaseTimer)
+  switchPersona('spotter-demo')
+  await getAuthToken()
+}
+
+/** Ends a hold from acquireDemoPersona; the last one puts the signed-in user back. */
+export function releaseDemoPersona() {
+  demoHolds = Math.max(0, demoHolds - 1)
+  if (demoHolds) return
+  clearTimeout(releaseTimer)
+  releaseTimer = setTimeout(() => {
+    if (!demoHolds) switchPersona(undefined)
+  }, 0)
+}
+
+/**
+ * Whether the token the SDK will use belongs to the demo's test user. Reads the SDK's own token cache, which isn't a
+ * public API: undefined when it can't tell (the check is then skipped, not failed).
+ */
+export async function embedRunsAsDemoUser(): Promise<boolean | undefined> {
+  const cached = (window as unknown as { _tsEmbedSDK?: { cachedAuthToken?: string | null } })._tsEmbedSDK?.cachedAuthToken
+  if (!cached || embedPersona !== 'spotter-demo') return undefined
+  const res = await fetch('/api/thoughtspot/token?as=spotter-demo', { headers: { Accept: 'application/json' } })
+  if (!res.ok) return undefined
+  return ((await res.json()) as { token: string }).token === cached
+}
+
+/** Re-initialises the SDK for the demo user after a wrong-user check (see embedRunsAsDemoUser). */
+export function reauthDemoPersona() {
+  resetCachedAuthToken()
+  if (started) runInit()
+}
+
+/**
+ * The trusted-auth token for whoever the embeds run as now: the signed-in user, or the Spotter demo's test user
+ * (Storeloom's server, httpOnly session cookie). Several requests can be in flight when the persona changes (each
+ * re-init asks), and the SDK keeps whichever answer lands last: a token is only returned if the persona it was asked
+ * for is still the current one, otherwise it asks again. Without this the demo could run as the signed-in user,
+ * who has no pool: no counter, no banners.
+ */
 async function getAuthToken(): Promise<string> {
-  const res = await fetch(`/api/thoughtspot/token${embedPersona ? `?as=${embedPersona}` : ''}`, { headers: { Accept: 'application/json' } })
-  if (!res.ok) throw new Error(`No ThoughtSpot token (${res.status})`)
-  return ((await res.json()) as { token: string }).token
+  for (;;) {
+    const persona = embedPersona
+    const res = await fetch(`/api/thoughtspot/token${persona ? `?as=${persona}` : ''}`, { headers: { Accept: 'application/json' } })
+    if (!res.ok) throw new Error(`No ThoughtSpot token (${res.status})`)
+    const { token } = (await res.json()) as { token: string }
+    if (persona === embedPersona) return token
+  }
 }
 
 let started = false
