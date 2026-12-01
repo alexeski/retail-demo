@@ -91,6 +91,7 @@ About 13 minutes. The app is Storeloom's **Spotter usage limits demo** page (`/s
 
 - **Upgrade links after a host-sent question.** A conversation the host app starts itself (`executeSearch: true` or `searchQuery`) doesn't fire the Upgrade event. The chips no longer do that, so this only matters if you change them back.
 - **Classic experience.** With the Spotter 3 switch off there is no counter or banner. Keep it on.
+- **The newest Spotter isn't metered yet.** Setting `spotterExperienceVersion: SPOTTER_2026_11` opens it on this cluster's current 26.11 build (since late November), and there is no counter or banner there. The page doesn't set it. ThoughtSpot lists usage limits in the new Spotter experience as coming soon.
 - **Questions sent by the host app aren't metered.** `HostEvent.SpotterSearch` with `executeSearch: true` is neither counted nor blocked at the limit, which is why the chips only fill the box (`executeSearch: false`) and are disabled at the limit. Worth raising with the Spotter team.
 - **Typing at the limit** is not blocked: the box accepts text and only the send button is disabled. That is ThoughtSpot's behavior.
 - **Shared cluster.** The first pool sets the metering scope for the whole cluster (`USER` here). Don't change it during a demo.

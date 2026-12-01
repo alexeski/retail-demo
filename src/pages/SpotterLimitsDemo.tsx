@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { Action, HostEvent, SpotterExperienceVersion, SpotterUsageCounterDisplayMode } from '@thoughtspot/visual-embed-sdk'
+import { Action, HostEvent, SpotterUsageCounterDisplayMode } from '@thoughtspot/visual-embed-sdk'
 import { SpotterEmbed, useEmbedRef } from '@thoughtspot/visual-embed-sdk/react'
 import { SHUTTLE_SUGGESTIONS } from '../components/Shuttle'
 import { useUpgrade } from '../components/UpgradeProvider'
@@ -365,8 +365,9 @@ export function SpotterLimitsDemo() {
             frameParams={{ width: '100%', height: '100%' }}
             style={{ height: '100%', width: '100%' }}
             worksheetId={RETAIL_MODEL_ID}
-            // Spotter 3: the updated chat, and the 26.11 surface (which sends older clusters to the home page).
-            {...(settings.spotter3 ? { updatedSpotterChatPrompt: true, spotterExperienceVersion: SpotterExperienceVersion.SPOTTER_2026_11 } : {})}
+            // Spotter 3, the experience usage limits work in. Not spotterExperienceVersion: SPOTTER_2026_11, which on the
+            // cluster's late-November 26.11 build opens the next Spotter, where usage limits aren't supported yet (no counter, no banners).
+            {...(settings.spotter3 ? { updatedSpotterChatPrompt: true } : {})}
             hideSourceSelection
             // ?stringids on the URL shows each text's string ID (<text[id]>), for the stringIDs overrides in src/thoughtspot.ts.
             {...(SHOW_STRING_IDS ? { exposeTranslationIDs: true } : {})}
@@ -509,7 +510,7 @@ export function SpotterLimitsDemo() {
                 <div className="spg-section">
                   <h2 className="mono-label">In the embed</h2>
                   <p className="spg-note">Read when the embed loads: changing one reloads the conversation view.</p>
-                  <Switch label="New Spotter experience (Spotter 3)" hint="updatedSpotterChatPrompt + spotterExperienceVersion (26.11+ clusters)" checked={settings.spotter3} onChange={(spotter3) => change({ spotter3 })} />
+                  <Switch label="New Spotter experience (Spotter 3)" hint="updatedSpotterChatPrompt · usage limits need it on" checked={settings.spotter3} onChange={(spotter3) => change({ spotter3 })} />
                   <Switch label="Usage limits" hint="spotterUsageLimitConfig.isEnabled" checked={settings.enabled} onChange={(enabled) => change({ enabled })} />
                   <label className="spg-field">
                     <span className="mono-label">Counter</span>
@@ -629,11 +630,11 @@ function snippetCode(id: SnippetId, o: { settings: EmbedSettings; counter: Count
         {
           lang: 'tsx · Visual Embed SDK 1.53+ · click a value to change it',
           code: `import { SpotterEmbed } from '@thoughtspot/visual-embed-sdk/react'
-import { SpotterExperienceVersion, ${HL('SpotterUsageCounterDisplayMode')} } from '@thoughtspot/visual-embed-sdk'
+import { ${HL('SpotterUsageCounterDisplayMode')} } from '@thoughtspot/visual-embed-sdk'
 
 <SpotterEmbed
   worksheetId="${RETAIL_MODEL_ID}"
-  updatedSpotterChatPrompt={${IX('spotter3', String(o.settings.spotter3))}}${o.settings.spotter3 ? '\n  spotterExperienceVersion={SpotterExperienceVersion.SPOTTER_2026_11}  // 26.11+ only: older clusters redirect home' : ''}
+  updatedSpotterChatPrompt={${IX('spotter3', String(o.settings.spotter3))}}${o.settings.spotter3 ? '  // Spotter 3: usage limits show here, not in the newer spotterExperienceVersion yet' : ''}
   hideSourceSelection
   hideSampleQuestions
   spotterSidebarConfig={{
