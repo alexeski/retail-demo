@@ -261,8 +261,11 @@ async function getAuthToken(): Promise<string> {
 let started = false
 
 /**
- * Cookieless trusted authentication: every embed uses the signed-in user's token
- * as a bearer token, so no ThoughtSpot session or third-party cookie is needed.
+ * Cookieless embeds: every embed uses the signed-in user's token as a bearer
+ * token. On this branch (manual-signin) that token was issued by the cluster from
+ * the person's own ThoughtSpot browser session at sign-in (src/auth.tsx), not
+ * minted with trusted authentication; the Spotter demo's test user gets one from
+ * the server (server/spotterDemo.ts).
  * Call once a user is signed in. The app's origin must be in the cluster's CSP
  * visual-embed hosts and CORS allowlist (Develop > Security Settings).
  */

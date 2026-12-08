@@ -14,8 +14,6 @@ export class ThoughtSpotError extends Error {
   }
 }
 
-export class NotConfiguredError extends Error {}
-
 /**
  * The cluster is idle (auto-paused after inactivity): every call returns its
  * "Idle Screen" HTML page, with a 200, while it resumes. Takes a few minutes.
@@ -35,20 +33,19 @@ async function json<T>(res: Response): Promise<T> {
 export type MintedToken = { token: string; username: string; expiresAt: number }
 
 /**
- * Trusted authentication: a full-access token for an existing ThoughtSpot user,
- * minted with the instance's secret key. Users are never auto-created.
+ * A full-access token for a local ThoughtSpot user, from their password. This
+ * branch has no trusted authentication: it is how the server gets tokens for the
+ * users it manages itself (the Spotter demo's test users, an optional admin).
  */
-export async function mintToken(username: string): Promise<MintedToken> {
-  const { host, secretKey, orgId } = config()
-  if (!secretKey) throw new NotConfiguredError('THOUGHTSPOT_SECRET_KEY is not set')
+export async function passwordToken(username: string, password: string): Promise<MintedToken> {
+  const { host, orgId } = config()
   const res = await fetch(`${host}/api/rest/2.0/auth/token/full`, {
     method: 'POST',
     headers: JSON_HEADERS,
     body: JSON.stringify({
       username,
-      secret_key: secretKey,
+      password,
       validity_time_in_sec: TOKEN_TTL_SECONDS,
-      auto_create: false,
       ...(orgId !== undefined && Number.isFinite(orgId) ? { org_id: orgId } : {}),
     }),
   })
@@ -61,7 +58,7 @@ export async function mintToken(username: string): Promise<MintedToken> {
   }
 }
 
-export type SessionUser = { name: string; displayName: string; email?: string }
+export type SessionUser = { name: string; displayName: string; email?: string; org?: { id: number; name: string } }
 
 /** The user a token belongs to; throws ThoughtSpotError(401) once it is no longer valid. */
 export async function sessionUser(token: string): Promise<SessionUser> {
@@ -69,8 +66,13 @@ export async function sessionUser(token: string): Promise<SessionUser> {
     headers: { ...JSON_HEADERS, Authorization: `Bearer ${token}` },
   })
   if (!res.ok) throw new ThoughtSpotError(res.status, (await res.text()).slice(0, 300))
-  const u = await json<{ name: string; display_name?: string; email?: string | null }>(res)
-  return { name: u.name, displayName: u.display_name || u.name, email: u.email ?? undefined }
+  const u = await json<{ name: string; display_name?: string; email?: string | null; current_org?: { id: number; name: string } }>(res)
+  return {
+    name: u.name,
+    displayName: u.display_name || u.name,
+    email: u.email ?? undefined,
+    org: u.current_org ? { id: u.current_org.id, name: u.current_org.name } : undefined,
+  }
 }
 
 /** Best effort: ends the token's validity on sign-out. */

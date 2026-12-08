@@ -335,3 +335,43 @@
     right: -8px;
   }
 }
+
+/* manual-signin: step 1 opens ThoughtSpot in another tab, step 2 continues here. */
+.login-how {
+  margin: 0;
+  font-size: 15px;
+  line-height: 1.5;
+}
+
+.login-ts-link {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  min-height: 56px;
+  padding: 16px 18px;
+  border: 2px solid var(--ink);
+  background: var(--paper);
+  font-weight: 700;
+  font-size: 17px;
+  text-decoration: none;
+  color: var(--ink);
+}
+
+.login-ts-link:hover {
+  background: var(--periwinkle);
+}
+
+.login-step {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  margin-right: 6px;
+  border: 1.5px solid currentColor;
+  border-radius: 50%;
+  font-family: var(--font-mono);
+  font-size: 12px;
+  vertical-align: 2px;
+}

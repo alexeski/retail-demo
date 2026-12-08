@@ -2,29 +2,82 @@ import { createContext, useCallback, useContext, useEffect, useState, type React
 import { Navigate, useLocation } from 'react-router-dom'
 import { actionTracker } from './actionTracker'
 import { SIGNED_OUT_EVENT } from './tsApi'
+import { THOUGHTSPOT_HOST } from './thoughtspot'
 import { forgetMcpSession } from './tsMcp'
 
-// Sign-in is ThoughtSpot trusted authentication, done by Storeloom's server
-// (server/api.ts): it mints a token for an existing ThoughtSpot user and keeps it
-// in an httpOnly cookie. The browser only ever learns who is signed in.
+// Sign-in without trusted authentication (this branch, manual-signin): the person
+// signs in to the ThoughtSpot cluster themselves, in another tab. The browser then
+// asks the cluster for a bearer token from that session (a cross-site request with
+// the cluster's cookies, so Chrome must allow third-party cookies for it) and hands
+// it to Storeloom's server (server/api.ts), which checks it and keeps it in an
+// httpOnly cookie. From there everything works as with trusted authentication.
 
 export type StoreloomUser = { name: string; displayName: string; email?: string }
 
 export type SignInError =
-  | 'unknown-user'
-  | 'not-configured'
-  | 'register-not-configured'
-  | 'username-required'
+  /** The cluster answered, but this browser has no session there (or its cookies weren't sent). */
+  | 'no-cluster-session'
+  /** The request to the cluster failed outright: CORS, network, or the cluster's idle page. */
+  | 'cluster-unreachable'
+  /** The ThoughtSpot session is in another org than the demo's (the person switches it in ThoughtSpot). */
+  | 'wrong-org'
   | 'cluster-idle'
   | 'unavailable'
 
 export class SignInFailed extends Error {
   code: SignInError
+  /** For wrong-org: the org the ThoughtSpot session is in, and the one the demo needs. */
+  orgs?: { current?: string; wanted?: number }
 
-  constructor(code: SignInError) {
+  constructor(code: SignInError, orgs?: SignInFailed['orgs']) {
     super(code)
     this.code = code
+    this.orgs = orgs
   }
+}
+
+/** Set on sign-out, so the login page doesn't sign straight back in from the cluster session. */
+const SIGNED_OUT_KEY = 'storeloom.signedOut'
+
+export function signedOutHere(): boolean {
+  try {
+    return sessionStorage.getItem(SIGNED_OUT_KEY) === '1'
+  } catch {
+    return false
+  }
+}
+
+function setSignedOutHere(on: boolean) {
+  try {
+    if (on) sessionStorage.setItem(SIGNED_OUT_KEY, '1')
+    else sessionStorage.removeItem(SIGNED_OUT_KEY)
+  } catch {
+    // Storage unavailable: nothing to remember.
+  }
+}
+
+/** The ThoughtSpot sign-in page, for the "sign in on ThoughtSpot" tab. */
+export const THOUGHTSPOT_SIGN_IN_URL = `${THOUGHTSPOT_HOST}/`
+
+/** A bearer token from this browser's ThoughtSpot session (the cluster must list this origin in its CORS allowlist). */
+async function clusterSessionToken(): Promise<{ token: string; expiresAt: number }> {
+  let res: Response
+  try {
+    res = await fetch(`${THOUGHTSPOT_HOST}/api/rest/2.0/auth/session/token`, {
+      credentials: 'include',
+      headers: { Accept: 'application/json', 'X-Requested-By': 'ThoughtSpot' },
+    })
+  } catch {
+    throw new SignInFailed('cluster-unreachable')
+  }
+  if (res.status === 401 || res.status === 403) throw new SignInFailed('no-cluster-session')
+  if (!res.ok) throw new SignInFailed('unavailable')
+  if (!res.headers.get('content-type')?.includes('json')) {
+    const text = await res.text().catch(() => '')
+    throw new SignInFailed(/idle screen|back up momentarily/i.test(text) ? 'cluster-idle' : 'unavailable')
+  }
+  const body = (await res.json()) as { token: string; expiration_time_in_millis: number }
+  return { token: body.token, expiresAt: body.expiration_time_in_millis }
 }
 
 async function postJson(path: string, body?: unknown) {
@@ -39,8 +92,8 @@ type AuthContextValue = {
   user: StoreloomUser | null
   /** False until the first session check has answered. */
   ready: boolean
-  /** `mode: 'register'` signs in as the server's configured register user. */
-  signIn: (params: { username?: string; keep: boolean; mode?: 'office' | 'register' }) => Promise<StoreloomUser>
+  /** Signs in as whoever is signed in to the ThoughtSpot cluster in this browser. */
+  signIn: (params: { keep: boolean }) => Promise<StoreloomUser>
   signOut: () => Promise<void>
 }
 
@@ -73,15 +126,17 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     return () => window.removeEventListener(SIGNED_OUT_EVENT, onSignedOut)
   }, [])
 
-  const signIn = useCallback<AuthContextValue['signIn']>(async ({ username, keep, mode = 'office' }) => {
+  const signIn = useCallback<AuthContextValue['signIn']>(async ({ keep }) => {
+    const { token, expiresAt } = await clusterSessionToken()
     let res: Response
     try {
-      res = await postJson('/api/login', { username, keep, mode })
+      res = await postJson('/api/login', { token, expiresAt, keep })
     } catch {
       throw new SignInFailed('unavailable')
     }
-    const body = (await res.json().catch(() => ({}))) as { user?: StoreloomUser; error?: SignInError }
-    if (!res.ok || !body.user) throw new SignInFailed(body.error ?? 'unavailable')
+    const body = (await res.json().catch(() => ({}))) as { user?: StoreloomUser; error?: SignInError; orgId?: number; currentOrg?: string }
+    if (!res.ok || !body.user) throw new SignInFailed(body.error ?? 'unavailable', { current: body.currentOrg, wanted: body.orgId })
+    setSignedOutHere(false)
     // Tracked actions last one signed-in session: each sign-in starts a fresh demo.
     actionTracker.reset()
     forgetMcpSession()
@@ -91,6 +146,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const signOut = useCallback(async () => {
     await postJson('/api/logout').catch(() => {})
+    setSignedOutHere(true)
     actionTracker.reset()
     forgetMcpSession()
     setUser(null)

@@ -33,7 +33,6 @@ app.get('/{*path}', (_req, res) => {
 })
 
 app.listen(PORT, '0.0.0.0', () => {
-  const { host, secretKey, orgId } = config()
-  console.log(`Storeloom listening on :${PORT} · ThoughtSpot ${host} · org ${orgId ?? '(secret key default)'}`)
-  if (!secretKey) console.warn('THOUGHTSPOT_SECRET_KEY is not set: sign-in will fail until it is.')
+  const { host } = config()
+  console.log(`Storeloom listening on :${PORT} · ThoughtSpot ${host} · sign-in: the browser's own ThoughtSpot session`)
 })

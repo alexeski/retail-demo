@@ -4,7 +4,7 @@ import express, { type Request, type Response } from 'express'
 import { config } from './config.ts'
 import { clearSession, readSession, writeSession } from './session.ts'
 import { adminToken, demoTokenFor, startSpotterDemoSweep } from './spotterDemo.ts'
-import { ClusterIdleError, mintToken, NotConfiguredError, revokeToken, sessionUser, ThoughtSpotError } from './thoughtspot.ts'
+import { ClusterIdleError, revokeToken, sessionUser, ThoughtSpotError, TOKEN_TTL_SECONDS } from './thoughtspot.ts'
 
 /**
  * ThoughtSpot REST calls the browser may make through /api/ts, with the
@@ -37,11 +37,11 @@ const USAGE_ADMIN_PATH = /^\/ai\/usage-data\/(search|update|delete)$/
 /**
  * Token for the usage-data admin calls. A real product runs these from its
  * backend with an admin's token, never from the browser: THOUGHTSPOT_ADMIN_USERNAME
- * does that here. Without it the signed-in user's own token is used (which works
+ * (with THOUGHTSPOT_ADMIN_PASSWORD) does that here. Without it the signed-in user's own token is used (which works
  * when that user is a cluster administrator).
  */
 async function usageAdminToken(sessionToken: string): Promise<string> {
-  return (await adminToken()) ?? sessionToken
+  return (await adminToken().catch(() => undefined)) ?? sessionToken
 }
 
 /** Request marker (header, or ?as=) for the Spotter usage limits demo page: it runs as the person's own throwaway test user (server/spotterDemo.ts), not the signed-in one. */
@@ -70,7 +70,8 @@ async function relay(body: ReadableStream<Uint8Array>, res: Response, signal: Ab
 /**
  * Storeloom's API, mounted at /api (by server/index.ts in production and by the
  * Vite dev server in development):
- * - POST /login, POST /logout, GET /session: trusted-auth sign-in;
+ * - POST /login, POST /logout, GET /session: sign-in with a token the cluster issued from the
+ *   person's own ThoughtSpot browser session (no trusted authentication on this branch);
  * - GET /thoughtspot/token: the token for the SDK's cookieless embeds;
  * - /ts/*: ThoughtSpot REST v2 (Search Data, Spotter, Dashboard Lab) as the signed-in user;
  * - POST /ts-mcp: ThoughtSpot's Spotter MCP Server (Dashboard Lab's ShuttleViz).
@@ -84,33 +85,35 @@ export function createApi() {
   // A dashboard's TML (Dashboard Lab's edits) can run to a few hundred kB.
   api.use(express.json({ limit: '4mb' }))
 
+  // The browser signs in to ThoughtSpot itself (in another tab), then asks the cluster for a
+  // bearer token from that session (GET /auth/session/token, with its cookies) and hands it
+  // over here. It is checked with the cluster and kept like a minted one: from then on the
+  // embeds, the REST proxy and the MCP proxy work exactly as with trusted authentication.
   api.post('/login', async (req: Request, res: Response) => {
     noStore(res)
-    const { username: typed, keep, mode } = (req.body ?? {}) as { username?: string; keep?: boolean; mode?: string }
-    const username = mode === 'register' ? config().registerUsername : typed?.trim()
-    if (!username) {
-      return res
-        .status(400)
-        .json({ error: mode === 'register' ? 'register-not-configured' : 'username-required' })
-    }
+    const { token, expiresAt, keep } = (req.body ?? {}) as { token?: string; expiresAt?: number; keep?: boolean }
+    if (!token || typeof token !== 'string') return res.status(400).json({ error: 'token-required' })
     try {
-      const minted = await mintToken(username)
-      const user = await sessionUser(minted.token)
-      writeSession(req, res, { ...minted, username: user.name }, keep !== false)
+      const user = await sessionUser(token)
+      // The token belongs to the org the person's ThoughtSpot tab is in; the demo's content lives in one org
+      // (THOUGHTSPOT_ORG_ID). The browser switches its session and asks again (src/auth.tsx).
+      const wanted = config().orgId
+      if (wanted !== undefined && user.org && user.org.id !== wanted) {
+        return res.status(409).json({ error: 'wrong-org', orgId: wanted, currentOrg: user.org.name })
+      }
+      // The cluster says when the token ends (24 hours); never keep it longer than that.
+      const latest = Date.now() + TOKEN_TTL_SECONDS * 1000
+      const ends = typeof expiresAt === 'number' && expiresAt > Date.now() ? Math.min(expiresAt, latest) : latest
+      writeSession(req, res, { token, username: user.name, expiresAt: ends }, keep !== false)
       res.json({ user })
     } catch (err) {
       if (err instanceof ClusterIdleError) {
         console.warn('Sign-in deferred: the ThoughtSpot cluster is idle and resuming')
         return res.status(503).json({ error: 'cluster-idle' })
       }
-      if (err instanceof NotConfiguredError) {
-        console.error('Sign-in unavailable:', err.message)
-        return res.status(503).json({ error: 'not-configured' })
-      }
       if (err instanceof ThoughtSpotError && err.status < 500) {
-        // Unknown user, or one the secret key's org doesn't contain.
-        console.warn(`Sign-in refused for "${username}" (${err.status}): ${err.message}`)
-        return res.status(401).json({ error: 'unknown-user' })
+        console.warn(`Sign-in refused: the cluster did not accept the session token (${err.status}): ${err.message}`)
+        return res.status(401).json({ error: 'no-cluster-session' })
       }
       console.error('Sign-in failed', err)
       res.status(502).json({ error: 'unavailable' })

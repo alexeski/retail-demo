@@ -1,7 +1,7 @@
 import { createHmac, randomUUID } from 'node:crypto'
 import { config } from './config.ts'
 import type { Session } from './session.ts'
-import { mintToken, type MintedToken } from './thoughtspot.ts'
+import { passwordToken, type MintedToken } from './thoughtspot.ts'
 
 // The Spotter usage limits demo runs as a throwaway ThoughtSpot user per signed-in
 // person, so two people demoing at once never share a pool (the cluster's limit
@@ -14,6 +14,12 @@ import { mintToken, type MintedToken } from './thoughtspot.ts'
 // - Reuse: coming back within the TTL finds the same user, so its pool is as it was.
 // - Sweep: users idle for the TTL are deleted (pool first), at server start and hourly.
 //   "Idle" is the later of creation and last use (a use touches the user).
+//
+// No trusted authentication on this branch: the server gets a test user's token with
+// a password. A new user is created with a random one; an existing user gets a fresh
+// random one (an admin reset) each time the server needs a token. Passwords live only
+// in this process. The admin calls use THOUGHTSPOT_ADMIN_USERNAME/_PASSWORD if set,
+// otherwise the signed-in person's own token (they must be a cluster admin).
 
 const PREFIX = 'spotter_monetization_TSE_tmp_'
 /** The whole name must match this, so no real user or the permanent test user can be picked up. */
@@ -32,26 +38,37 @@ const cache = new Map<string, Demo>()
 const pending = new Map<string, Promise<Demo>>()
 
 let adminCache: { token: string; expiresAt: number } | undefined
+/** The last signed-in person's token that managed a demo user: lets the hourly sweep run without a configured admin. */
+let lastAdminToken: string | undefined
 
-/** Token for the administrator (THOUGHTSPOT_ADMIN_USERNAME), cached until close to expiry. */
+/** Token for the administrator (THOUGHTSPOT_ADMIN_USERNAME + THOUGHTSPOT_ADMIN_PASSWORD), cached until close to expiry. */
 export async function adminToken(): Promise<string | undefined> {
-  const username = config().adminUsername
-  if (!username) return undefined
-  if (!adminCache || adminCache.expiresAt - Date.now() < 60_000) adminCache = await mintToken(username)
+  const { adminUsername, adminPassword } = config()
+  if (!adminUsername || !adminPassword) return undefined
+  if (!adminCache || adminCache.expiresAt - Date.now() < 60_000) adminCache = await passwordToken(adminUsername, adminPassword)
   return adminCache.token
 }
 
-async function admin<T>(method: 'GET' | 'POST', path: string, body?: unknown): Promise<{ status: number; body: T }> {
-  const token = await adminToken()
-  if (!token) throw new Error('THOUGHTSPOT_ADMIN_USERNAME is not set')
+type Admin = <T = unknown>(method: 'GET' | 'POST', path: string, body?: unknown) => Promise<{ status: number; body: T }>
+
+/** Admin calls signed with `token`. */
+const adminWith = (token: string): Admin => async (method, path, body) => {
   const res = await fetch(`${config().host}/api/rest/2.0${path}`, {
     method,
     headers: { ...JSON_HEADERS, Authorization: `Bearer ${token}` },
     body: body === undefined ? undefined : JSON.stringify(body),
   })
-  const data = (await res.json().catch(() => null)) as T
-  return { status: res.status, body: data }
+  const data: unknown = await res.json().catch(() => null)
+  return { status: res.status, body: data as never }
 }
+
+/** The configured admin, else `fallback` (the signed-in person's token). */
+async function adminFor(fallback?: string): Promise<Admin | undefined> {
+  const token = (await adminToken().catch(() => undefined)) ?? fallback
+  return token ? adminWith(token) : undefined
+}
+
+const newPassword = () => `${randomUUID()}aA1!`
 
 type TsUser = {
   id: string
@@ -70,21 +87,21 @@ function ownerOf(session: Session): string {
   return createHmac('sha256', config().secretKey ?? 'storeloom').update(session.username.toLowerCase()).digest('hex').slice(0, 8)
 }
 
-async function searchUsers(pattern: string): Promise<TsUser[]> {
+async function searchUsers(admin: Admin, pattern: string): Promise<TsUser[]> {
   const r = await admin<TsUser[]>('POST', '/users/search', { name_pattern: pattern, record_size: 500 })
   return r.status === 200 && Array.isArray(r.body) ? r.body : []
 }
 
 /** Marks the user as in use, so the sweep leaves it alone (an update moves its modification time). */
-async function touch(username: string, id: string) {
+async function touch(admin: Admin, username: string, id: string) {
   await admin('POST', `/users/${id}/update`, { display_name: `Spotter monetization demo (TSE - temp, last used ${new Date().toISOString()})` })
   const d = cache.get(username)
   if (d) d.touchedAt = Date.now()
 }
 
 /** Creates the person's user, in the same groups as the permanent test user (that is what lets it use the retail model). */
-async function create(name: string): Promise<TsUser> {
-  const template = (await searchUsers(config().spotterDemoUsername)).find((u) => u.name === config().spotterDemoUsername)
+async function create(admin: Admin, name: string, password: string): Promise<TsUser> {
+  const template = (await searchUsers(admin, config().spotterDemoUsername)).find((u) => u.name === config().spotterDemoUsername)
   const groups = template?.user_groups?.map((g) => g.id) ?? []
   if (!groups.length) throw new Error(`Template user ${config().spotterDemoUsername} not found or has no groups`)
   const r = await admin<TsUser & { error?: unknown }>('POST', '/users/create', {
@@ -92,7 +109,7 @@ async function create(name: string): Promise<TsUser> {
     display_name: 'Spotter monetization demo (TSE - temp)',
     account_type: 'LOCAL_USER',
     account_status: 'ACTIVE',
-    password: `${randomUUID()}aA1!`,
+    password,
     email: `${name}@thoughtspot.com`,
     visibility: 'SHARABLE',
     group_identifiers: groups,
@@ -103,34 +120,51 @@ async function create(name: string): Promise<TsUser> {
 }
 
 /** The person's existing user, if any: the fixed name first, else an older one with a random suffix (newest). */
-async function find(owner: string): Promise<TsUser | undefined> {
-  const mine = (await searchUsers(`${PREFIX}${owner}%`)).filter((u) => NAME.exec(u.name)?.[1] === owner)
+async function find(admin: Admin, owner: string): Promise<TsUser | undefined> {
+  const mine = (await searchUsers(admin, `${PREFIX}${owner}%`)).filter((u) => NAME.exec(u.name)?.[1] === owner)
   return mine.find((u) => u.name === `${PREFIX}${owner}`) ?? mine.sort((a, b) => lastActive(b) - lastActive(a))[0]
 }
 
-async function resolve(owner: string): Promise<Demo> {
+/** A token for an existing demo user: its password is set afresh (admin), then used once. */
+async function tokenFor(admin: Admin, user: TsUser): Promise<MintedToken> {
+  const password = newPassword()
+  const r = await admin('POST', '/users/reset-password', { user_identifier: user.id, new_password: password })
+  if (r.status !== 204 && r.status !== 200) throw new Error(`Could not set a password for ${user.name} (${r.status})`)
+  return passwordToken(user.name, password)
+}
+
+async function resolve(owner: string, sessionToken: string): Promise<Demo> {
   try {
+    const admin = await adminFor(sessionToken)
+    if (!admin) throw new Error('No admin token')
     // An existing user is always reused, however old: the sweep, not this, retires idle ones.
-    let user = await find(owner)
+    let user = await find(admin, owner)
+    let t: MintedToken | undefined
     if (!user) {
+      const password = newPassword()
       try {
-        user = await create(`${PREFIX}${owner}`)
+        user = await create(admin, `${PREFIX}${owner}`, password)
+        t = await passwordToken(user.name, password)
       } catch (err) {
         // Created a moment ago by another request (or another server): use that one.
         for (let i = 0; i < 5 && !user; i++) {
           await new Promise((r) => setTimeout(r, 600))
-          user = await find(owner)
+          user = await find(admin, owner)
         }
         if (!user) throw err
       }
     }
-    void touch(user.name, user.id).catch(() => undefined)
-    const t: MintedToken = await mintToken(user.name)
-    return { username: user.name, token: t.token, expiresAt: t.expiresAt, touchedAt: Date.now() }
+    lastAdminToken = sessionToken
+    const found = user
+    void touch(admin, found.name, found.id).catch(() => undefined)
+    t ??= await tokenFor(admin, found)
+    return { username: found.name, token: t.token, expiresAt: t.expiresAt, touchedAt: Date.now() }
   } catch (err) {
-    // No admin, no template, cluster hiccup: the permanent test user still works for a single demo.
+    // No admin, no template, cluster hiccup: the permanent test user still works for a single demo, given its password.
     console.error('Spotter demo: per-person user unavailable, using the shared test user.', err instanceof Error ? err.message : err)
-    const t = await mintToken(config().spotterDemoUsername)
+    const { spotterDemoUsername, spotterDemoPassword } = config()
+    if (!spotterDemoPassword) throw new Error('Spotter demo user unavailable (and THOUGHTSPOT_SPOTTER_DEMO_PASSWORD is not set)', { cause: err })
+    const t = await passwordToken(spotterDemoUsername, spotterDemoPassword)
     // Short-lived in the cache, so the next visit tries the per-person user again.
     return { username: t.username, token: t.token, expiresAt: Math.min(t.expiresAt, Date.now() + 3 * 60_000), touchedAt: Date.now() }
   }
@@ -143,13 +177,19 @@ export async function demoTokenFor(session: Session): Promise<{ token: string; e
   if (hit && hit.expiresAt - Date.now() > 60_000) {
     if (Date.now() - hit.touchedAt > TOUCH_EVERY_MS && NAME.test(hit.username)) {
       hit.touchedAt = Date.now()
-      void searchUsers(hit.username).then((us) => us[0] && touch(hit.username, us[0].id)).catch(() => undefined)
+      void adminFor(session.token)
+        .then(async (admin) => {
+          if (!admin) return
+          const us = await searchUsers(admin, hit.username)
+          if (us[0]) await touch(admin, hit.username, us[0].id)
+        })
+        .catch(() => undefined)
     }
     return hit
   }
   let p = pending.get(owner)
   if (!p) {
-    p = resolve(owner)
+    p = resolve(owner, session.token)
       .then((d) => (cache.set(owner, d), d))
       .finally(() => pending.delete(owner))
     pending.set(owner, p)
@@ -159,10 +199,11 @@ export async function demoTokenFor(session: Session): Promise<{ token: string; e
 
 /** Deletes demo users idle for the TTL: their pool first, then the user. Returns the names removed. */
 export async function sweepSpotterDemoUsers(): Promise<string[]> {
-  if (!config().adminUsername) return []
+  const admin = await adminFor(lastAdminToken)
+  if (!admin) return []
   const removed: string[] = []
   const now = Date.now()
-  for (const u of await searchUsers(`${PREFIX}%`)) {
+  for (const u of await searchUsers(admin, `${PREFIX}%`)) {
     if (removed.length >= MAX_DELETIONS_PER_SWEEP) break
     // Every guard must pass: the exact name, not a super user, and idle past the TTL.
     if (!NAME.test(u.name) || u.super_user || now - lastActive(u) < ttlMs()) continue

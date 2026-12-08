@@ -1,6 +1,9 @@
 // Server configuration, read from the environment on each use so the dev server
 // (which loads .env.local) and Coolify's runtime variables both apply.
-// THOUGHTSPOT_SECRET_KEY is a secret: runtime only, never a build arg.
+// Passwords are secrets: runtime only, never build args.
+//
+// This branch (manual-signin) has no trusted authentication: people sign in to
+// the cluster themselves, in another tab, and the app picks up that session.
 
 const DEFAULT_HOST = 'https://thoughtspotpmm.thoughtspot.cloud'
 
@@ -9,9 +12,10 @@ export const SERVER_ENV_KEYS = [
   'VITE_TS_HOST',
   'THOUGHTSPOT_SECRET_KEY',
   'THOUGHTSPOT_ORG_ID',
-  'THOUGHTSPOT_REGISTER_USERNAME',
   'THOUGHTSPOT_ADMIN_USERNAME',
+  'THOUGHTSPOT_ADMIN_PASSWORD',
   'THOUGHTSPOT_SPOTTER_DEMO_USERNAME',
+  'THOUGHTSPOT_SPOTTER_DEMO_PASSWORD',
   'THOUGHTSPOT_SPOTTER_DEMO_TTL_HOURS',
 ] as const
 
@@ -26,14 +30,21 @@ export function config() {
   return {
     /** Server-side host; falls back to the client build's VITE_TS_HOST so both point at one cluster. */
     host: (read('THOUGHTSPOT_HOST') ?? read('VITE_TS_HOST') ?? DEFAULT_HOST).replace(/\/+$/, ''),
-    /** Trusted authentication secret key (Develop > Customizations > Security Settings). */
+    /**
+     * Not used to sign in on this branch. If set, it only keeps the Spotter demo's per-person user names the same as on
+     * main (they are an HMAC keyed with it), so people find their existing test users again.
+     */
     secretKey: read('THOUGHTSPOT_SECRET_KEY'),
-    /** Org to sign in to (0 is the Primary org). Unset: the secret key's org. */
+    /** Org for the server's own password tokens (0 is the Primary org). Unset: the user's default org. */
     orgId: orgId !== undefined ? Number(orgId) : undefined,
-    /** The user the "Register" (store code + PIN) sign-in signs in as, if any. */
-    registerUsername: read('THOUGHTSPOT_REGISTER_USERNAME'),
-    /** A cluster administrator, used only to manage Spotter usage pools (the usage-data admin endpoints need ADMINISTRATION). Unset: the signed-in user's own token. */
+    /**
+     * A cluster administrator (both must be set), for the Spotter usage pools and the demo's test users (those calls
+     * need ADMINISTRATION). Unset: the signed-in person's own token, which works when they are a cluster admin.
+     */
     adminUsername: read('THOUGHTSPOT_ADMIN_USERNAME'),
+    adminPassword: read('THOUGHTSPOT_ADMIN_PASSWORD'),
+    /** Password of the permanent test user: only for the fallback when a per-person demo user can't be made. */
+    spotterDemoPassword: read('THOUGHTSPOT_SPOTTER_DEMO_PASSWORD'),
     /** The permanent test user: the template for each person's throwaway Spotter demo user (same groups), and the fallback if one can't be created. */
     /** Hours a per-person Spotter demo user is kept after its last use before the sweep deletes it. */
     spotterDemoTtlHours: Number(read('THOUGHTSPOT_SPOTTER_DEMO_TTL_HOURS')) > 0 ? Number(read('THOUGHTSPOT_SPOTTER_DEMO_TTL_HOURS')) : 24,

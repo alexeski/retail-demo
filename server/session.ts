@@ -3,7 +3,8 @@ import type { MintedToken } from './thoughtspot.ts'
 
 // The signed-in user's ThoughtSpot token lives in an httpOnly cookie, so page
 // scripts never read it from storage; the SDK gets it on demand from
-// /api/thoughtspot/token for the cookieless embeds.
+// /api/thoughtspot/token for the cookieless embeds. On this branch the token is
+// one the cluster issued from the person's own browser session (POST /api/login).
 
 const COOKIE = 'sl_session'
 
