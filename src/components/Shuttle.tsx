@@ -5,7 +5,7 @@ import { useAuth } from '../auth'
 import { rebrand } from '../brand'
 import type { StoreSelection } from '../storeActions'
 import { findStoreLeads, leadLabel, leadSelection, storeFromReply, type StoreLead } from '../storeLeads'
-import { loadConversation, QUESTION_MARK, saveChat, useChatHistory, type ChatItem, type HistoryEntry, type LeadsState } from '../shuttleHistory'
+import { loadConversation, QUESTION_MARK, saveChat, useChatHistory, withSavedCharts, type ChatItem, type HistoryEntry, type LeadsState } from '../shuttleHistory'
 import { RecentChats, ShuttleHistory } from './ShuttleHistory'
 import { SpotterTurn } from './SpotterTurn'
 import { StoreActionPanel } from './StoreActionPanel'
@@ -322,19 +322,26 @@ export function ShuttleProvider({ children }: { children: ReactNode }) {
     stickToBottom.current = true
     const copy = entry.local && entry.savedAt <= entry.local.updatedAt + 60_000 ? entry.local : null
     let chat = copy?.items
-    if (!chat) {
-      conversation.current = null
-      setItems([])
-      setOpening(entry.title)
-      try {
+    conversation.current = null
+    setItems([])
+    setOpening(entry.title)
+    try {
+      if (chat) {
+        // The charts as ThoughtSpot saved them: the ones streamed into this copy expire.
+        const items = chat
+        chat = await withSavedCharts(entry.id, items).catch((err) => {
+          console.warn('Shuttle: saved charts unavailable, showing this browser’s copy', err)
+          return items
+        })
+      } else {
         chat = await loadConversation(entry.id, entry.title)
-      } catch (err) {
-        console.error('Shuttle: saved conversation unavailable', err)
-        addNote(`Shuttle couldn’t open “${rebrand(entry.title)}”. Try again in a moment.`)
-        return
-      } finally {
-        setOpening(null)
       }
+    } catch (err) {
+      console.error('Shuttle: saved conversation unavailable', err)
+      addNote(`Shuttle couldn’t open “${rebrand(entry.title)}”. Try again in a moment.`)
+      return
+    } finally {
+      setOpening(null)
     }
     restoredItems.current = chat
     nextId.current = Math.max(nextId.current, ...chat.map((it) => it.id + 1))
