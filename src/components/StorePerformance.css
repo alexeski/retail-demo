@@ -418,17 +418,29 @@
 .region-detail {
   padding: 12px;
   background: var(--card);
+  overflow: hidden;
 }
 
 .region-detail .insights-embed {
   min-height: 480px;
 }
 
+/* ThoughtSpot's frame keeps about 24px above the tiles but about 56px below
+   them, and no CSS variable sets that outer padding. Tuck the spare 32px under
+   the panel's edge so the space above and below the charts matches. The margin
+   is on the zoomed layer (FitWidth), so it shrinks with the embed on a phone.
+   Not while a dialog is open: the frame is screen-tall then, and a dialog must
+   not be cut off at the bottom. */
+.region-detail:not(.has-dialog) .fit-width {
+  margin-bottom: -32px;
+}
+
 /* ThoughtSpot sizes dialogs (the charts' Shuttle chat, filters) to the part of
-   the dashboard in view when they open. A region dashboard is only one row of
-   charts tall, so keep it at least about a screen tall: then, once it's brought
-   into view, that visible part is the whole screen under the filter bar. */
-.region-detail .insights-embed iframe {
+   the dashboard in view. A region dashboard is only one row of charts tall, so
+   while a dialog is open make it at least about a screen tall: then, once it's
+   brought into view, that visible part is the whole screen under the filter bar.
+   Only then: otherwise the frame would sit mostly empty under the charts. */
+.region-detail.has-dialog .insights-embed iframe {
   /* !important: the SDK sets an inline min-height on the iframe. On a phone the
      embed is zoomed down further (FitWidth), so divide by that too. */
   min-height: max(480px, calc(100vh / var(--app-zoom, 1) / var(--embed-zoom, 1) - 90px)) !important;
