@@ -145,6 +145,27 @@ export async function loadConversation(id: string, title: string): Promise<ChatI
   )
 }
 
+/**
+ * A chat from this browser's copy, with each chart taken from ThoughtSpot's saved
+ * copy of the conversation. The charts streamed into a chat point at answer
+ * sessions that ThoughtSpot expires after a while (an old chat's charts then show
+ * "We couldn't complete your request"); the saved answers' sessions keep working.
+ * Turns are matched by question, in order; any not found keep their own charts.
+ */
+export async function withSavedCharts(id: string, items: ChatItem[]): Promise<ChatItem[]> {
+  const saved = (await loadConversation(id, '')).flatMap((it) => (it.kind === 'assistant' ? [it.turn] : []))
+  let at = 0
+  return items.map((it) => {
+    if (it.kind !== 'assistant' || !it.turn.answers.length) return it
+    const found = saved.findIndex((t, i) => i >= at && t.question === it.turn.question)
+    if (found < 0 || saved[found].answers.length !== it.turn.answers.length) return it
+    at = found + 1
+    // Keep each chart's title and search as shown; only where it loads from changes.
+    const answers = it.turn.answers.map((a, i) => ({ ...saved[found].answers[i], title: a.title ?? saved[found].answers[i].title, sage_query: a.sage_query ?? saved[found].answers[i].sage_query }))
+    return { ...it, turn: { ...it.turn, answers } }
+  })
+}
+
 // ---------------------------------------------------------------------------
 // This browser's copy of each chat
 // ---------------------------------------------------------------------------
