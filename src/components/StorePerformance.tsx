@@ -97,8 +97,9 @@ export function StorePerformance({
   )
 
   // ThoughtSpot sizes dialogs (the charts' Shuttle chat, filters) to the part of
-  // the dashboard in view when they open; region dashboards are kept about a
-  // screen tall (see the CSS) and brought into view, so dialogs get a full screen.
+  // the dashboard in view; while one is open the region dashboard grows to about
+  // a screen tall (see the CSS) and is brought into view, so it gets a full screen.
+  // The rest of the time the dashboard keeps its own height.
   const [dialogOpen, setDialogOpen] = useState(false)
   const detailRef = useRef<HTMLDivElement>(null)
   const onDialogOpen = useCallback(() => setDialogOpen(true), [])
@@ -277,7 +278,7 @@ export function StorePerformance({
               </button>
 
               {open && (
-                <div className="region-detail" ref={detailRef}>
+                <div className={dialogOpen ? 'region-detail has-dialog' : 'region-detail'} ref={detailRef}>
                   <FitWidth className="insights-embed">
                     <LiveboardEmbed
                       // The menus follow the pricing plan, so a new plan re-creates the embed.
