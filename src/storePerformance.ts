@@ -63,7 +63,7 @@ export async function searchData(queryString: string, recordSize = 5000): Promis
   return (await searchTable(queryString, recordSize)).rows
 }
 
-/** Like searchData, with the column names (e.g. "Store Name", "Gross Profit Margin (%)"). */
+/** Like searchData, with the column names (e.g. "Store Name", "Gross Profit (%)"). */
 export async function searchTable(queryString: string, recordSize = 5000): Promise<{ columns: string[]; rows: Row[] }> {
   const res = await tsFetch('/searchdata', {
     method: 'POST',
