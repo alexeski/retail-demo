@@ -70,10 +70,23 @@ export function createApi() {
   // embeds, the REST proxy and the MCP proxy work exactly as with trusted authentication.
   api.post('/login', async (req: Request, res: Response) => {
     noStore(res)
-    const { token, expiresAt, keep } = (req.body ?? {}) as { token?: string; expiresAt?: number; keep?: boolean }
+    const { token, expiresAt, keep, username } = (req.body ?? {}) as {
+      token?: string
+      expiresAt?: number
+      keep?: boolean
+      username?: string
+    }
     if (!token || typeof token !== 'string') return res.status(400).json({ error: 'token-required' })
+    const typed = typeof username === 'string' ? username.trim().toLowerCase() : ''
+    if (!typed) return res.status(400).json({ error: 'username-required' })
     try {
       const user = await sessionUser(token)
+      // The username typed on the login page must be the account signed in to ThoughtSpot in this browser
+      // (its username or its email, any case). The password field is for show.
+      if (typed !== user.name.toLowerCase() && typed !== user.email?.toLowerCase()) {
+        console.warn(`Sign-in refused: "${typed}" typed, but the browser's ThoughtSpot session is ${user.name}`)
+        return res.status(401).json({ error: 'username-mismatch', signedInAs: user.name })
+      }
       // The token belongs to the org the person's ThoughtSpot tab is in; the demo's content lives in one org
       // (THOUGHTSPOT_ORG_ID). The browser switches its session and asks again (src/auth.tsx).
       const wanted = config().orgId

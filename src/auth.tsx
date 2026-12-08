@@ -6,15 +6,19 @@ import { THOUGHTSPOT_HOST } from './thoughtspot'
 import { forgetMcpSession } from './tsMcp'
 
 // Sign-in without trusted authentication (this branch, manual-signin): the person
-// signs in to the ThoughtSpot cluster themselves, in another tab. The browser then
+// signs in to the ThoughtSpot cluster themselves, in another tab, then types that
+// account's username on Storeloom's login page (any password). The browser then
 // asks the cluster for a bearer token from that session (a cross-site request with
 // the cluster's cookies, so Chrome must allow third-party cookies for it) and hands
-// it to Storeloom's server (server/api.ts), which checks it and keeps it in an
+// it to Storeloom's server (server/api.ts) with the username, which checks both and keeps it in an
 // httpOnly cookie. From there everything works as with trusted authentication.
 
 export type StoreloomUser = { name: string; displayName: string; email?: string }
 
 export type SignInError =
+  | 'username-required'
+  /** The username typed isn't the account signed in to ThoughtSpot in this browser. */
+  | 'username-mismatch'
   /** The cluster answered, but this browser has no session there (or its cookies weren't sent). */
   | 'no-cluster-session'
   /** The request to the cluster failed outright: CORS, network, or the cluster's idle page. */
@@ -28,31 +32,14 @@ export class SignInFailed extends Error {
   code: SignInError
   /** For wrong-org: the org the ThoughtSpot session is in, and the one the demo needs. */
   orgs?: { current?: string; wanted?: number }
+  /** For username-mismatch: who this browser is signed in to ThoughtSpot as. */
+  signedInAs?: string
 
-  constructor(code: SignInError, orgs?: SignInFailed['orgs']) {
+  constructor(code: SignInError, details: { orgs?: SignInFailed['orgs']; signedInAs?: string } = {}) {
     super(code)
     this.code = code
-    this.orgs = orgs
-  }
-}
-
-/** Set on sign-out, so the login page doesn't sign straight back in from the cluster session. */
-const SIGNED_OUT_KEY = 'storeloom.signedOut'
-
-export function signedOutHere(): boolean {
-  try {
-    return sessionStorage.getItem(SIGNED_OUT_KEY) === '1'
-  } catch {
-    return false
-  }
-}
-
-function setSignedOutHere(on: boolean) {
-  try {
-    if (on) sessionStorage.setItem(SIGNED_OUT_KEY, '1')
-    else sessionStorage.removeItem(SIGNED_OUT_KEY)
-  } catch {
-    // Storage unavailable: nothing to remember.
+    this.orgs = details.orgs
+    this.signedInAs = details.signedInAs
   }
 }
 
@@ -92,8 +79,8 @@ type AuthContextValue = {
   user: StoreloomUser | null
   /** False until the first session check has answered. */
   ready: boolean
-  /** Signs in as whoever is signed in to the ThoughtSpot cluster in this browser. */
-  signIn: (params: { keep: boolean }) => Promise<StoreloomUser>
+  /** Signs in as the account signed in to ThoughtSpot in this browser, which `username` must name. */
+  signIn: (params: { username: string; keep: boolean }) => Promise<StoreloomUser>
   signOut: () => Promise<void>
 }
 
@@ -126,17 +113,27 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     return () => window.removeEventListener(SIGNED_OUT_EVENT, onSignedOut)
   }, [])
 
-  const signIn = useCallback<AuthContextValue['signIn']>(async ({ keep }) => {
+  const signIn = useCallback<AuthContextValue['signIn']>(async ({ username, keep }) => {
     const { token, expiresAt } = await clusterSessionToken()
     let res: Response
     try {
-      res = await postJson('/api/login', { token, expiresAt, keep })
+      res = await postJson('/api/login', { token, expiresAt, keep, username: username.trim() })
     } catch {
       throw new SignInFailed('unavailable')
     }
-    const body = (await res.json().catch(() => ({}))) as { user?: StoreloomUser; error?: SignInError; orgId?: number; currentOrg?: string }
-    if (!res.ok || !body.user) throw new SignInFailed(body.error ?? 'unavailable', { current: body.currentOrg, wanted: body.orgId })
-    setSignedOutHere(false)
+    const body = (await res.json().catch(() => ({}))) as {
+      user?: StoreloomUser
+      error?: SignInError
+      orgId?: number
+      currentOrg?: string
+      signedInAs?: string
+    }
+    if (!res.ok || !body.user) {
+      throw new SignInFailed(body.error ?? 'unavailable', {
+        orgs: { current: body.currentOrg, wanted: body.orgId },
+        signedInAs: body.signedInAs,
+      })
+    }
     // Tracked actions last one signed-in session: each sign-in starts a fresh demo.
     actionTracker.reset()
     forgetMcpSession()
@@ -146,7 +143,6 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const signOut = useCallback(async () => {
     await postJson('/api/logout').catch(() => {})
-    setSignedOutHere(true)
     actionTracker.reset()
     forgetMcpSession()
     setUser(null)

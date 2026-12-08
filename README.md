@@ -6,13 +6,11 @@ Retail demo app (React + Vite) with ThoughtSpot embedded: dashboards via the Vis
 
 > Temporary branch for when trusted authentication is unavailable. `main` and `trusted-auth` sign in with trusted auth; this one relies on each person signing in to the ThoughtSpot cluster themselves. It needs a browser that sends the cluster's cookies on cross-site requests (Chrome with third-party cookies allowed for the app's site).
 
-1. `/login` has two steps: **Sign in on ThoughtSpot** opens the cluster in another tab, where the person signs in as usual; **Continue** (or simply coming back to the tab, or opening `/login` while already signed in there) picks up that session.
-2. The browser calls the cluster's `GET /api/rest/2.0/auth/session/token` with its cookies (`credentials: 'include'`). The cluster issues a new 24-hour bearer token from the session, which the browser posts to `/api/login`. The server checks it (`/auth/session/user`) and keeps it in the httpOnly `sl_session` cookie, exactly where `main` keeps its minted token.
+1. The person first signs in to the ThoughtSpot cluster in another tab of the same browser. `/login` looks as on `main` (minus the Register tab): they type **the same username** as that ThoughtSpot account (or its email) and any password; the password is not checked or sent.
+2. The browser calls the cluster's `GET /api/rest/2.0/auth/session/token` with its cookies (`credentials: 'include'`). The cluster issues a new 24-hour bearer token from the session, which the browser posts to `/api/login` with the typed username. The server checks the token (`/auth/session/user`), refuses it if the username isn't that account's, and keeps it in the httpOnly `sl_session` cookie, exactly where `main` keeps its minted token.
 3. From there everything is as on `main`: cookieless embeds (`AuthType.TrustedAuthTokenCookieless`, token from `/api/thoughtspot/token`), the REST proxy `/api/ts/*`, and the MCP proxy `/api/ts-mcp`.
-4. The token is scoped to the org the person's ThoughtSpot tab is in. If that isn't `THOUGHTSPOT_ORG_ID` (Primary by default), the login page says so and asks them to switch org in ThoughtSpot and come back.
+4. The token is scoped to the org the person's ThoughtSpot tab is in. If that isn't `THOUGHTSPOT_ORG_ID` (Primary by default), the login page says so and asks them to switch org in ThoughtSpot and try again.
 5. The Spotter usage limits demo (`/spotter-limits` on `main`) is not on this branch: it needs a separate test user per person, which needs trusted authentication or an admin password.
-
-The Register (store code + PIN) sign-in uses the same ThoughtSpot session; the code and PIN are for show.
 
 At the limit, Shuttle shows an upgrade flow: plan comparison (monthly or annual), booking a plan review with the rep (with a downloadable calendar invite), or a card checkout with proration. Everything is simulated: a "purchase" only changes the local plan settings, and card details stay in the page (pre-filled with the standard 4242 test card, autofill off, never stored or sent).
 
