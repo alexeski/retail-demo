@@ -8,8 +8,12 @@
 // user's trusted-auth token and names the cluster to act on (x-ts-host). The
 // token lasts the session, so the MCP server's conversation state does too.
 
-/** Pinned so a server release can't change the tools under the page (2026-10-14: the dashboard designer). */
-const API_VERSION = '2026-10-14'
+/**
+ * Unpinned, so SpotterViz fixes reach ShuttleViz as soon as ThoughtSpot ships them
+ * (a pinned date gets no later release). The tools' contract was last checked
+ * against 2026-10-14, the dashboard designer; to freeze it again, set a date.
+ */
+const API_VERSION = 'latest'
 const ENDPOINT = `/api/ts-mcp?api-version=${API_VERSION}`
 const PROTOCOL_VERSION = '2025-06-18'
 
