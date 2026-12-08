@@ -88,7 +88,7 @@ export async function getAttentionAlerts(): Promise<AttentionAlert[]> {
     searchData(`[Store Name] [Store Region] [Transaction Date].monthly [Sales] ${LAST_TWO_MONTHS}`, 1000),
     searchData(`[Store Region] [Transaction Date].monthly [Sales] ${LAST_TWO_MONTHS}`, 50),
     searchData(`[Store Region] [Transaction Date].monthly [Foot Traffic] ${LAST_TWO_MONTHS}`, 50),
-    searchData(`[Department] [Transaction Date].monthly [Sales] [Gross Profit (%)] ${LAST_TWO_MONTHS}`, 100),
+    searchData(`[Department] [Transaction Date].monthly [Sales] [Gross Profit Margin (%)] ${LAST_TWO_MONTHS}`, 100),
     searchData(`[Store State] [Transaction Date].monthly [Sales] ${LAST_TWO_MONTHS}`, 200),
     searchData(`[Age Group] [Transaction Date].monthly [Sales] [Average Ticket Size] ${LAST_TWO_MONTHS}`, 50),
   ])
