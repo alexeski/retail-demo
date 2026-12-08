@@ -30,27 +30,28 @@ export const SHUTTLE_BRIEFS = [
     label: 'Exec overview',
     summary: 'Executive overview: sales, profit & margin KPIs, monthly trend, regions',
     prompt:
-      'Build an executive overview for the last 12 months: total sales, gross profit and gross margin as KPIs, the monthly sales trend, and sales by store region.',
+      'Build an executive overview for the last 12 months. Start with a row of KPI tiles at the top: total sales, gross profit and gross margin, each with its monthly trend line and its change against the previous month. Below them: the monthly sales trend and sales by store region.',
   },
   {
     id: 'stores',
     label: 'Store operations',
     summary: 'Store operations: foot traffic, transactions, sales per sq ft, bottom 10',
     prompt:
-      'Build a store operations dashboard for last month: foot traffic and number of transactions by store, sales per square foot, and the 10 lowest-selling stores.',
+      'Build a store operations dashboard for last month. Start with a row of KPI tiles at the top: total sales, number of transactions, total foot traffic and sales per square foot, each with its daily trend line and its change against the previous month. Below them: foot traffic and number of transactions by store, sales per square foot by store, and the 10 lowest-selling stores.',
   },
   {
     id: 'category',
     label: 'Category & brand',
     summary: 'Category & brand: sales by department, top 10 brands and their margins',
     prompt:
-      'Build a category and brand dashboard: monthly sales by department, the top 10 brands by sales with their gross margin, and average ticket size by department.',
+      'Build a category and brand dashboard for the last 12 months. Start with a row of KPI tiles at the top: total sales, gross profit, gross margin and average ticket size, each with its monthly trend line and its change against the previous month. Below them: monthly sales by department, the top 10 brands by sales with their gross margin, and average ticket size by department.',
   },
   {
     id: 'customers',
     label: 'Customers',
     summary: 'Customers: spend by age group and income, new customers by month',
-    prompt: 'Build a customer dashboard: sales and average ticket size by age group, sales by income band, and new customers by month.',
+    prompt:
+      'Build a customer dashboard for the last 12 months. Start with a row of KPI tiles at the top: total sales, number of customers, new customers and average ticket size, each with its monthly trend line and its change against the previous month. Below them: sales and average ticket size by age group, sales by income band, and new customers by month.',
   },
 ]
 

@@ -103,6 +103,14 @@ const CSS_VARIABLES = {
   '--ts-var-liveboard-layout-background': 'transparent',
   '--ts-var-liveboard-header-background': 'transparent',
   '--ts-var-liveboard-cross-filter-layout-background': 'transparent',
+  // Tiles have no fill of their own either: the retail theme (THOUGHTSPOT_CSS_URL)
+  // gives them an off-white #FAF8F3, which reads as a white card on the paper.
+  // ShuttleViz (SpotterViz) can't clear it from its styling tools, so the embed
+  // does it for every dashboard.
+  '--ts-var-viz-background': 'transparent',
+  '--ts-var-liveboard-tile-background': 'transparent',
+  '--ts-var-liveboard-group-tile-background': 'transparent',
+  '--ts-var-liveboard-insight-tile-background': 'transparent',
   // Chart-tile buttons (custom actions, Shuttle, ⋯) use these as their
   // hover / pressed *background*; the theme's near-black values hid the
   // dark button text. Light sand tones from the same theme instead.
@@ -131,6 +139,27 @@ const markRules = (selector: string, size = '70%', tile?: string) => ({
   [`${selector} > *`]: { visibility: 'hidden !important' },
 })
 
+/**
+ * In the two-column layout (enable2ColumnLayout, 1024px and below) every tile
+ * takes one column, so an AI insight tile fills half its row and leaves the
+ * other half empty. Stretch insight tiles across the row: 24px gutters at the
+ * top level, 8px inside a group. The `left` rules move a tile that landed in
+ * the right column back to the left edge, since that column starts at half the
+ * container plus 8px (top level) or 4px (in a group). Same rules as
+ * thoughtspot/floyds-bank-analytics. The SDK types rules as flat selector maps,
+ * but a nested @media block is applied as written, hence the cast where it's used.
+ */
+const INSIGHT_TOP = '.pinboard-content-module__gridContainer > .react-grid-layout > .react-grid-item[data-insight-tile-styling]'
+const INSIGHT_IN_GROUP = '.react-grid-item .react-grid-layout > .react-grid-item[data-insight-tile-styling]'
+const INSIGHT_TILE_RULES = {
+  '@media (max-width: 1024px)': {
+    [INSIGHT_TOP]: { width: 'calc(100% - 48px) !important' },
+    [`${INSIGHT_TOP}:not([style*="translate(24px,"])`]: { left: 'calc(16px - 50%) !important' },
+    [INSIGHT_IN_GROUP]: { width: 'calc(100% - 16px) !important' },
+    [`${INSIGHT_IN_GROUP}:not([style*="translate(8px,"])`]: { left: 'calc(4px - 50%) !important' },
+  },
+} as unknown as Record<string, Record<string, string>>
+
 // Selectors may need updating after a ThoughtSpot upgrade.
 const CSS_RULES = {
   // Vendor footer ("Powered by …") under embedded content.
@@ -154,6 +183,7 @@ const CSS_RULES = {
   '.chat-module__convAssistModalContent .chat-module__chatItemsWrapperContainer': {
     'padding-bottom': '170px !important',
   },
+  ...INSIGHT_TILE_RULES,
 }
 
 // The Liveboard header has to stay mounted for HostEvent.OpenFilter to work

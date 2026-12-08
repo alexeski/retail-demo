@@ -66,9 +66,25 @@ const REFINEMENTS = [
   'Add a chart of sales by store type',
 ]
 
-/** Sent with the first brief while "Storeloom style" is on: the designer takes brand colours as hex codes. */
+/**
+ * The Storeloom look, as the designer takes it (brand colours as hex codes).
+ * Backgrounds are left unset, like every dashboard in the app: the embed makes
+ * the dashboard transparent so the page's paper shows through. Asked for a
+ * "transparent" or paper background, the designer picks its nearest preset tile
+ * colour instead, a light fill; asked to set none, it sets none, except that it
+ * tints KPI tiles to tell them apart unless told not to. Text keeps ThoughtSpot's
+ * default colours, as on the Insights page: the accent goes on chart series only.
+ */
+const STORELOOM_STYLE = {
+  accent: '#E5502A',
+  secondary: ['#B8C6FF', '#EBE4D4'],
+}
+
+/** Sent with the first brief while "Storeloom style" is on. */
 const BRAND_STYLE =
-  'Style it in the Storeloom brand: ink #17150F for text and outlines, paper #F4EFE4 and card #FFFDF8 backgrounds, accent #E5502A for the main series, periwinkle #B8C6FF and sand #EBE4D4 as secondary colours.'
+  `Style it in the Storeloom brand: accent ${STORELOOM_STYLE.accent} for the main series, periwinkle ${STORELOOM_STYLE.secondary[0]} and sand ${STORELOOM_STYLE.secondary[1]} as secondary colours. ` +
+  'Apply these colours only to chart series (lines, bars, areas, sparklines). Leave every text colour at its default, KPI numbers included: don’t colour KPI values, titles, labels or comparisons. ' +
+  'Don’t set a background colour on the dashboard or on any tile, KPI tiles included: no brand colour and no shades or tints to tell tiles apart, leave them all unset so they stay transparent.'
 
 /** The hand editor fills its panel (see `.lab-embed.is-editing`). */
 const EDITOR_FRAME = { height: '100%', width: '100%' }
@@ -80,7 +96,15 @@ const KEEP_HAND_EDITS =
 /** Sent with every request: text the designer writes onto the dashboard is read by Storeloom users. */
 const VOCABULARY = 'In any text you write on the dashboard, call it a dashboard, never a Liveboard, and don’t mention ThoughtSpot or Spotter.'
 
-const withVocabulary = (instructions: string) => `${instructions}\n\n${VOCABULARY}`
+/**
+ * Sent with every request: a KPI is a number with its trend, never a lone number.
+ * The designer draws one only when the KPI's query is broken down by date, so it
+ * says so in those terms.
+ */
+const KPI_FORM =
+  'Every KPI tile shows its number with a trend line (sparkline) under it and its change against the previous period: build each KPI from its measure by month (by day or week for a single month), never as a single number.'
+
+const withVocabulary = (instructions: string) => `${instructions}\n\n${KPI_FORM}\n\n${VOCABULARY}`
 
 type Answer = { id: string; title: string; url?: string; query?: string }
 
@@ -1155,6 +1179,10 @@ export function LabBuilder({ id }: { id: string }) {
                       hideLiveboardHeader
                       fullHeight
                       minimumHeight={480}
+                      // The panel is narrower than ThoughtSpot's 1024px breakpoint: without
+                      // this every tile gets a row of its own (and the frame that height,
+                      // mostly empty). Two per row instead, as on the dashboard page.
+                      enable2ColumnLayout
                     />
                   )}
                   {busy && (
