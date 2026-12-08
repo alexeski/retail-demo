@@ -3,7 +3,6 @@ import { pipeline } from 'node:stream/promises'
 import express, { type Request, type Response } from 'express'
 import { config } from './config.ts'
 import { clearSession, readSession, writeSession } from './session.ts'
-import { adminToken, demoTokenFor, startSpotterDemoSweep } from './spotterDemo.ts'
 import { ClusterIdleError, revokeToken, sessionUser, ThoughtSpotError, TOKEN_TTL_SECONDS } from './thoughtspot.ts'
 
 /**
@@ -26,26 +25,7 @@ const PROXY_ALLOWLIST: { method: string; path: RegExp }[] = [
   { method: 'POST', path: /^\/metadata\/delete$/ },
   { method: 'POST', path: /^\/metadata\/tml\/export$/ },
   { method: 'POST', path: /^\/metadata\/tml\/import$/ },
-  // Spotter usage pools (src/spotterUsage.ts): a user's own standing, and the admin calls that provision them.
-  { method: 'GET', path: /^\/ai\/usage-data\/user$/ },
-  { method: 'POST', path: /^\/ai\/usage-data\/(search|update|delete)$/ },
 ]
-
-/** The usage-data calls that need cluster-level ADMINISTRATION. */
-const USAGE_ADMIN_PATH = /^\/ai\/usage-data\/(search|update|delete)$/
-
-/**
- * Token for the usage-data admin calls. A real product runs these from its
- * backend with an admin's token, never from the browser: THOUGHTSPOT_ADMIN_USERNAME
- * (with THOUGHTSPOT_ADMIN_PASSWORD) does that here. Without it the signed-in user's own token is used (which works
- * when that user is a cluster administrator).
- */
-async function usageAdminToken(sessionToken: string): Promise<string> {
-  return (await adminToken().catch(() => undefined)) ?? sessionToken
-}
-
-/** Request marker (header, or ?as=) for the Spotter usage limits demo page: it runs as the person's own throwaway test user (server/spotterDemo.ts), not the signed-in one. */
-const DEMO_PERSONA = 'spotter-demo'
 
 /** ThoughtSpot's Spotter MCP Server, for Dashboard Lab's ShuttleViz (src/tsMcp.ts). */
 const MCP_URL = 'https://agent.thoughtspot.app/token/mcp'
@@ -77,7 +57,6 @@ async function relay(body: ReadableStream<Uint8Array>, res: Response, signal: Ab
  * - POST /ts-mcp: ThoughtSpot's Spotter MCP Server (Dashboard Lab's ShuttleViz).
  */
 export function createApi() {
-  startSpotterDemoSweep()
   const api = express()
   api.disable('x-powered-by')
   // Behind Coolify's proxy: req.secure reflects the browser's HTTPS.
@@ -149,15 +128,6 @@ export function createApi() {
     noStore(res)
     const session = readSession(req)
     if (!session) return res.status(401).json({ error: 'signed-out' })
-    if (req.query.as === DEMO_PERSONA) {
-      try {
-        const t = await demoTokenFor(session)
-        return res.json({ token: t.token, expiresAt: t.expiresAt })
-      } catch (err) {
-        console.error('Spotter demo user token failed', err)
-        return res.status(502).json({ error: 'demo-user-unavailable' })
-      }
-    }
     res.json({ token: session.token, expiresAt: session.expiresAt })
   })
 
@@ -215,12 +185,7 @@ export function createApi() {
     res.on('close', () => upstreamAbort.abort())
 
     try {
-      const asDemo = req.get('x-storeloom-as') === DEMO_PERSONA
-      const token = USAGE_ADMIN_PATH.test(req.path)
-        ? await usageAdminToken(session.token)
-        : asDemo
-          ? (await demoTokenFor(session)).token
-          : session.token
+      const token = session.token
       // req.url: the path with its query string (e.g. ?limit=50).
       const upstream = await fetch(`${config().host}/api/rest/2.0${req.url}`, {
         method: req.method,

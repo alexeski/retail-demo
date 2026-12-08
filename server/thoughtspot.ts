@@ -32,32 +32,6 @@ async function json<T>(res: Response): Promise<T> {
 
 export type MintedToken = { token: string; username: string; expiresAt: number }
 
-/**
- * A full-access token for a local ThoughtSpot user, from their password. This
- * branch has no trusted authentication: it is how the server gets tokens for the
- * users it manages itself (the Spotter demo's test users, an optional admin).
- */
-export async function passwordToken(username: string, password: string): Promise<MintedToken> {
-  const { host, orgId } = config()
-  const res = await fetch(`${host}/api/rest/2.0/auth/token/full`, {
-    method: 'POST',
-    headers: JSON_HEADERS,
-    body: JSON.stringify({
-      username,
-      password,
-      validity_time_in_sec: TOKEN_TTL_SECONDS,
-      ...(orgId !== undefined && Number.isFinite(orgId) ? { org_id: orgId } : {}),
-    }),
-  })
-  if (!res.ok) throw new ThoughtSpotError(res.status, (await res.text()).slice(0, 300))
-  const body = await json<{ token: string; expiration_time_in_millis: number; valid_for_username?: string }>(res)
-  return {
-    token: body.token,
-    username: body.valid_for_username ?? username,
-    expiresAt: body.expiration_time_in_millis || Date.now() + TOKEN_TTL_SECONDS * 1000,
-  }
-}
-
 export type SessionUser = { name: string; displayName: string; email?: string; org?: { id: number; name: string } }
 
 /** The user a token belongs to; throws ThoughtSpotError(401) once it is no longer valid. */

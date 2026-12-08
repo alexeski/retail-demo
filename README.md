@@ -10,7 +10,7 @@ Retail demo app (React + Vite) with ThoughtSpot embedded: dashboards via the Vis
 2. The browser calls the cluster's `GET /api/rest/2.0/auth/session/token` with its cookies (`credentials: 'include'`). The cluster issues a new 24-hour bearer token from the session, which the browser posts to `/api/login`. The server checks it (`/auth/session/user`) and keeps it in the httpOnly `sl_session` cookie, exactly where `main` keeps its minted token.
 3. From there everything is as on `main`: cookieless embeds (`AuthType.TrustedAuthTokenCookieless`, token from `/api/thoughtspot/token`), the REST proxy `/api/ts/*`, and the MCP proxy `/api/ts-mcp`.
 4. The token is scoped to the org the person's ThoughtSpot tab is in. If that isn't `THOUGHTSPOT_ORG_ID` (Primary by default), the login page says so and asks them to switch org in ThoughtSpot and come back.
-5. The Spotter usage limits demo still runs as a per-person test user: the server creates or finds it with an admin token (`THOUGHTSPOT_ADMIN_USERNAME` + `THOUGHTSPOT_ADMIN_PASSWORD`, or else the signed-in person's own token, so they must be a cluster admin), sets it a fresh random password, and gets its token with that password. Passwords are never stored.
+5. The Spotter usage limits demo (`/spotter-limits` on `main`) is not on this branch: it needs a separate test user per person, which needs trusted authentication or an admin password.
 
 The Register (store code + PIN) sign-in uses the same ThoughtSpot session; the code and PIN are for show.
 
@@ -27,9 +27,6 @@ npm run dev                  # http://localhost:5173, app and API in one process
 | Variable | Kind | Notes |
 | --- | --- | --- |
 | `THOUGHTSPOT_ORG_ID` | server | `0` is the Primary org. Sign-in asks the person to switch their ThoughtSpot tab to it. Unset: any org. |
-| `THOUGHTSPOT_ADMIN_USERNAME` / `THOUGHTSPOT_ADMIN_PASSWORD` | server, **secret** | Optional. Admin for the Spotter demo's test users and usage pools. Unset: the signed-in person's token. |
-| `THOUGHTSPOT_SPOTTER_DEMO_PASSWORD` | server, **secret** | Optional. Password of the permanent Spotter demo user, used only if a per-person one can't be made. |
-| `THOUGHTSPOT_SECRET_KEY` | server, **secret** | Not used to sign in here. If set, keeps the Spotter demo's per-person user names the same as on `main`. |
 | `THOUGHTSPOT_HOST` | server | Optional. Defaults to `VITE_TS_HOST`. |
 | `VITE_TS_HOST` | build | Default `https://thoughtspotpmm.thoughtspot.cloud` |
 | `VITE_INSIGHTS_LIVEBOARD_ID` | build | Default `1a387932-6c25-4e3d-a61a-62803d40ed71` |
@@ -58,7 +55,7 @@ npm run docker:down   # stop and remove it
 1. **New Resource → Application**, pick the Git repository and branch, and set **Build Pack: Dockerfile**.
 2. **Ports Exposes: `3000`** (the default). Set your domain under **Domains** (e.g. `https://storeloom.example.com`); Coolify provisions TLS.
 3. **Environment variables**, split across two Coolify settings:
-   - **Runtime only** (leave **"Build Variable?"** unticked): `THOUGHTSPOT_ORG_ID`, and optionally the admin and Spotter demo passwords above. These are never passed into the Docker build.
+   - **Runtime only** (leave **"Build Variable?"** unticked): `THOUGHTSPOT_ORG_ID` (and optionally `THOUGHTSPOT_HOST`). No secrets are needed on this branch.
    - **Build-time** (tick **"Build Variable?"**, optional): any `VITE_*` overrides. Redeploy after changing one.
 
 ThoughtSpot side (**Develop → Customizations → Security Settings**):

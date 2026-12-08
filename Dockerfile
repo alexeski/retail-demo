@@ -40,9 +40,8 @@ RUN npm ci --omit=dev && npm cache clean --force
 COPY --from=builder /app/dist ./dist
 COPY server ./server
 
-# THOUGHTSPOT_ORG_ID (and the optional THOUGHTSPOT_ADMIN_USERNAME / _PASSWORD,
-# THOUGHTSPOT_SPOTTER_DEMO_PASSWORD, THOUGHTSPOT_HOST) are read by the server at
-# runtime. They're secrets or server settings: supply them as Coolify runtime
+# THOUGHTSPOT_ORG_ID (and the optional THOUGHTSPOT_HOST) are read by the server at
+# runtime. They are server settings: supply them as Coolify runtime
 # environment variables, never as build args (they'd stay in the image history).
 # The server falls back to VITE_TS_HOST for the cluster URL, so pass that at
 # runtime too if you changed it.

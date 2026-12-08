@@ -1,4 +1,4 @@
-import { Action, AuthType, init, resetCachedAuthToken, startAutoMCPFrameRenderer } from '@thoughtspot/visual-embed-sdk'
+import { Action, AuthType, init, startAutoMCPFrameRenderer } from '@thoughtspot/visual-embed-sdk'
 
 // VITE_* values are inlined at build time (Docker build args in Coolify). `||`
 // rather than `??`: an unset Docker ARG arrives as an empty string.
@@ -188,74 +188,11 @@ export const WITH_LIVEBOARD_HEADER = {
   },
 }
 
-let embedPersona: 'spotter-demo' | undefined
-let demoHolds = 0
-let releaseTimer: ReturnType<typeof setTimeout> | undefined
-
-/** Switches the user the embeds run as. The SDK caches its token and keeps the one it got at init, so both are redone. */
-function switchPersona(persona: 'spotter-demo' | undefined) {
-  if (embedPersona === persona) return
-  embedPersona = persona
-  resetCachedAuthToken()
-  if (started) runInit()
-}
-
-/**
- * Runs the embeds as the Spotter usage limits demo's test user until released. Resolves once that user's token has
- * been fetched, so the page can mount the embed after it. Holds are counted, and a release only switches back on the
- * next tick: a remount (React's development double effect, or a quick re-render) never flips the persona back and
- * forth, which is what let a signed-in user's token win before.
- */
-export async function acquireDemoPersona(): Promise<void> {
-  demoHolds++
-  clearTimeout(releaseTimer)
-  switchPersona('spotter-demo')
-  await getAuthToken()
-}
-
-/** Ends a hold from acquireDemoPersona; the last one puts the signed-in user back. */
-export function releaseDemoPersona() {
-  demoHolds = Math.max(0, demoHolds - 1)
-  if (demoHolds) return
-  clearTimeout(releaseTimer)
-  releaseTimer = setTimeout(() => {
-    if (!demoHolds) switchPersona(undefined)
-  }, 0)
-}
-
-/**
- * Whether the token the SDK will use belongs to the demo's test user. Reads the SDK's own token cache, which isn't a
- * public API: undefined when it can't tell (the check is then skipped, not failed).
- */
-export async function embedRunsAsDemoUser(): Promise<boolean | undefined> {
-  const cached = (window as unknown as { _tsEmbedSDK?: { cachedAuthToken?: string | null } })._tsEmbedSDK?.cachedAuthToken
-  if (!cached || embedPersona !== 'spotter-demo') return undefined
-  const res = await fetch('/api/thoughtspot/token?as=spotter-demo', { headers: { Accept: 'application/json' } })
-  if (!res.ok) return undefined
-  return ((await res.json()) as { token: string }).token === cached
-}
-
-/** Re-initialises the SDK for the demo user after a wrong-user check (see embedRunsAsDemoUser). */
-export function reauthDemoPersona() {
-  resetCachedAuthToken()
-  if (started) runInit()
-}
-
-/**
- * The trusted-auth token for whoever the embeds run as now: the signed-in user, or the Spotter demo's test user
- * (Storeloom's server, httpOnly session cookie). Several requests can be in flight when the persona changes (each
- * re-init asks), and the SDK keeps whichever answer lands last: a token is only returned if the persona it was asked
- * for is still the current one, otherwise it asks again. Without this the demo could run as the signed-in user,
- * who has no pool: no counter, no banners.
- */
+/** The signed-in user's token (Storeloom's server, httpOnly session cookie), for the cookieless embeds. */
 async function getAuthToken(): Promise<string> {
-  for (;;) {
-    const persona = embedPersona
-    const res = await fetch(`/api/thoughtspot/token${persona ? `?as=${persona}` : ''}`, { headers: { Accept: 'application/json' } })
-    if (!res.ok) throw new Error(`No ThoughtSpot token (${res.status})`)
-    const { token } = (await res.json()) as { token: string }
-    if (persona === embedPersona) return token
-  }
+  const res = await fetch('/api/thoughtspot/token', { headers: { Accept: 'application/json' } })
+  if (!res.ok) throw new Error(`No ThoughtSpot token (${res.status})`)
+  return ((await res.json()) as { token: string }).token
 }
 
 let started = false
@@ -264,8 +201,7 @@ let started = false
  * Cookieless embeds: every embed uses the signed-in user's token as a bearer
  * token. On this branch (manual-signin) that token was issued by the cluster from
  * the person's own ThoughtSpot browser session at sign-in (src/auth.tsx), not
- * minted with trusted authentication; the Spotter demo's test user gets one from
- * the server (server/spotterDemo.ts).
+ * minted with trusted authentication.
  * Call once a user is signed in. The app's origin must be in the cluster's CSP
  * visual-embed hosts and CORS allowlist (Develop > Security Settings).
  */
@@ -302,8 +238,8 @@ function runInit() {
         stringIDs: {
           // Spotter 3's greeting ("Hi! I'm Spotter, your AI data analyst") wrapped onto two lines.
           'spotter.newChatPrompt.landingPage.title': 'Hi! I am Shuttle',
-          // Spotter usage limits: the banners and the Upgrade link in the question bar. IDs found with exposeTranslationIDs
-          // (open /spotter-limits?stringids); the usage-limit page doesn't list them.
+          // Spotter usage limits (if the cluster meters a user): the banners and the Upgrade link in the question bar.
+          // IDs found with exposeTranslationIDs; the usage-limit page doesn't list them.
           // No apostrophes in these: the SDK HTML-escapes them and they show as &#39;.
           'spotter.usageLimit.almostReachedMessage': 'You are nearly out of questions this month.',
           'spotter.usageLimit.reachedMessage': 'You have used all your questions this month.',
